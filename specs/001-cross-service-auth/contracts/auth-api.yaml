@@ -1,0 +1,222 @@
+openapi: 3.1.0
+info:
+  title: Authentication & Cross-Service Authorization API
+  version: 1.0.0
+  description: |
+    JWT-based authentication API for the Fullstack Todo Application.
+
+    **Authentication Flow**:
+    1. User signs up or signs in via Better Auth (frontend)
+    2. Better Auth issues JWT with user ID in `sub` claim
+    3. Frontend attaches JWT to all backend requests
+    4. Backend verifies JWT and enforces user isolation
+
+servers:
+  - url: http://localhost:8000
+    description: Local development
+  - url: https://api.example.com
+    description: Production
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        JWT issued by Better Auth. Contains:
+        - `sub`: User ID
+        - `exp`: Expiration timestamp
+        - `iat`: Issued at timestamp
+
+  schemas:
+    Error:
+      type: object
+      required:
+        - detail
+      properties:
+        detail:
+          type: string
+          description: Human-readable error message
+      example:
+        detail: "Could not validate credentials"
+
+    UnauthorizedError:
+      allOf:
+        - $ref: '#/components/schemas/Error'
+      example:
+        detail: "Could not validate credentials"
+
+    ForbiddenError:
+      allOf:
+        - $ref: '#/components/schemas/Error'
+      example:
+        detail: "Not authorized to access this resource"
+
+  responses:
+    Unauthorized:
+      description: |
+        Authentication failed. Possible causes:
+        - Missing Authorization header
+        - Malformed token
+        - Invalid signature
+        - Expired token
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+            example: Bearer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/UnauthorizedError'
+
+    Forbidden:
+      description: |
+        Authorization failed. The authenticated user does not have access to the requested resource.
+        This occurs when the `user_id` path parameter does not match the JWT `sub` claim.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ForbiddenError'
+
+security:
+  - BearerAuth: []
+
+paths:
+  /users/{user_id}/tasks:
+    parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: |
+          User ID. Must match the `sub` claim in the JWT.
+          Requests with mismatched user IDs return 403 Forbidden.
+
+    get:
+      summary: List user's tasks
+      description: |
+        Returns all tasks belonging to the authenticated user.
+
+        **Authorization**: JWT `sub` claim must match `{user_id}` path parameter.
+      operationId: listUserTasks
+      tags:
+        - Tasks
+      responses:
+        '200':
+          description: List of tasks
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  description: Task object (defined in task-crud spec)
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+    post:
+      summary: Create a task
+      description: |
+        Creates a new task for the authenticated user.
+
+        **Authorization**: JWT `sub` claim must match `{user_id}` path parameter.
+      operationId: createUserTask
+      tags:
+        - Tasks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Task creation payload (defined in task-crud spec)
+      responses:
+        '201':
+          description: Task created
+          content:
+            application/json:
+              schema:
+                type: object
+                description: Created task object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /users/{user_id}/tasks/{task_id}:
+    parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: User ID. Must match JWT `sub` claim.
+      - name: task_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Task ID
+
+    get:
+      summary: Get a specific task
+      operationId: getUserTask
+      tags:
+        - Tasks
+      responses:
+        '200':
+          description: Task details
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Task not found
+
+    put:
+      summary: Update a task
+      operationId: updateUserTask
+      tags:
+        - Tasks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Task updated
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Task not found
+
+    delete:
+      summary: Delete a task
+      operationId: deleteUserTask
+      tags:
+        - Tasks
+      responses:
+        '204':
+          description: Task deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Task not found

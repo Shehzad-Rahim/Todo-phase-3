@@ -1,0 +1,252 @@
+openapi: 3.1.0
+info:
+  title: AI Task Actions API
+  version: 1.0.0
+  description: >
+    AI-powered natural language endpoint for task management.
+    Accepts user messages, interprets intent via OpenAI, validates
+    actions, and executes task operations.
+
+paths:
+  /api/v1/ai/action:
+    post:
+      operationId: aiAction
+      summary: Process natural language task action
+      description: >
+        Accepts a natural language message from an authenticated user.
+        Uses AI to interpret intent and optionally execute a task
+        operation (create, update, or complete). All actions are
+        validated against the database before execution. The AI is
+        never trusted without backend validation.
+      tags:
+        - AI Actions
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AIActionRequest'
+            examples:
+              create_task:
+                summary: Create a task
+                value:
+                  message: "Create a task to finish the report tomorrow"
+              complete_task:
+                summary: Complete a task
+                value:
+                  message: "Mark task abc-123 as done"
+              update_task:
+                summary: Update a task
+                value:
+                  message: "Rename task abc-123 to Submit invoice"
+              conversation:
+                summary: Non-actionable message
+                value:
+                  message: "Hello, how are you?"
+      responses:
+        '200':
+          description: AI processed the message successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AIActionResponse'
+              examples:
+                task_created:
+                  summary: Task created successfully
+                  value:
+                    reply: "I've created the task 'Finish the report tomorrow' for you."
+                    action:
+                      type: create
+                      payload:
+                        task_id: null
+                        title: "Finish the report tomorrow"
+                        description: null
+                task_completed:
+                  summary: Task completed
+                  value:
+                    reply: "Task 'Submit report' has been marked as complete."
+                    action:
+                      type: complete
+                      payload:
+                        task_id: "550e8400-e29b-41d4-a716-446655440000"
+                        title: null
+                        description: null
+                task_updated:
+                  summary: Task updated
+                  value:
+                    reply: "I've renamed the task to 'Submit invoice'."
+                    action:
+                      type: update
+                      payload:
+                        task_id: "550e8400-e29b-41d4-a716-446655440000"
+                        title: "Submit invoice"
+                        description: null
+                no_action:
+                  summary: Conversational response
+                  value:
+                    reply: "Hello! I'm your task assistant. How can I help you manage your tasks today?"
+                    action:
+                      type: null
+                      payload: null
+        '400':
+          description: Bad request (invalid message or unsupported action type)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                message_too_long:
+                  value:
+                    detail: "Message must not exceed 10,000 characters."
+                unsupported_action:
+                  value:
+                    detail: "Unsupported action type."
+        '401':
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                missing_token:
+                  value:
+                    detail: "Not authenticated"
+        '403':
+          description: Cross-user task access attempt
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                forbidden:
+                  value:
+                    detail: "You do not have permission to modify this task."
+        '404':
+          description: Referenced task not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                not_found:
+                  value:
+                    detail: "Task not found."
+        '500':
+          description: AI produced invalid output (safe failure)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                ai_failure:
+                  value:
+                    detail: "Unable to process your request. Please try again."
+        '503':
+          description: AI service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                timeout:
+                  value:
+                    detail: "AI service timed out. Please try again."
+                unavailable:
+                  value:
+                    detail: "AI service is currently unavailable."
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT token from Better Auth
+
+  schemas:
+    AIActionRequest:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          type: string
+          minLength: 1
+          maxLength: 10000
+          description: Natural language message from the user
+      additionalProperties: false
+
+    AIActionResponse:
+      type: object
+      required:
+        - reply
+        - action
+      properties:
+        reply:
+          type: string
+          description: Natural language response to the user
+        action:
+          $ref: '#/components/schemas/Action'
+      additionalProperties: false
+
+    Action:
+      type: object
+      required:
+        - type
+        - payload
+      properties:
+        type:
+          type: string
+          nullable: true
+          enum:
+            - create
+            - update
+            - complete
+            - null
+          description: >
+            The task operation to perform.
+            null indicates no action required.
+        payload:
+          nullable: true
+          oneOf:
+            - $ref: '#/components/schemas/ActionPayload'
+            - type: 'null'
+          description: >
+            Action parameters. Must be null when type is null.
+      additionalProperties: false
+
+    ActionPayload:
+      type: object
+      properties:
+        task_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: >
+            UUID of an existing task.
+            Required for update and complete actions.
+            Null for create actions.
+        title:
+          type: string
+          nullable: true
+          maxLength: 255
+          description: >
+            Task title. Required for create, optional for update.
+        description:
+          type: string
+          nullable: true
+          description: >
+            Task description. Optional for create and update.
+      additionalProperties: false
+
+    ErrorResponse:
+      type: object
+      required:
+        - detail
+      properties:
+        detail:
+          type: string
+          description: Human-readable error message
+      additionalProperties: false
