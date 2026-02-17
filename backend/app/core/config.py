@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     database_url: str = ""
     openai_api_key: str
     openai_model: str = "gpt-4o"
+    conversation_memory_window: int = 10
 
     class Config:
         extra = "ignore"

@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.v1 import ai, tasks
+from app.api.v1 import ai, conversations, tasks
 from app.core.database import create_db_and_tables
 
 
@@ -39,6 +39,8 @@ app.add_middleware(
 app.include_router(tasks.router, prefix="/api/v1")
 # AI Actions API - natural language task management
 app.include_router(ai.router, prefix="/api/v1")
+# Conversations API - persistent AI conversation memory
+app.include_router(conversations.router, prefix="/api/v1")
 
 
 @app.get("/health")

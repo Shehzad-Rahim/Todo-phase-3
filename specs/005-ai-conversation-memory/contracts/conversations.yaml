@@ -1,0 +1,344 @@
+openapi: 3.1.0
+info:
+  title: AI Conversation Memory API
+  description: Conversation management endpoints for AI-assisted task management with persistent memory.
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:8000
+    description: Local development server
+
+security:
+  - BearerAuth: []
+
+paths:
+  /api/v1/conversations:
+    post:
+      operationId: createConversation
+      summary: Create a new conversation
+      description: Creates a new conversation scoped to the authenticated user. Returns the conversation ID.
+      tags:
+        - Conversations
+      security:
+        - BearerAuth: []
+      responses:
+        "201":
+          description: Conversation created successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateConversationResponse"
+              example:
+                conversation_id: 1
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                detail: "Not authenticated"
+
+  /api/v1/conversations/{conversation_id}:
+    get:
+      operationId: getConversation
+      summary: Retrieve conversation with message history
+      description: Returns the full message history of a conversation in chronological order. Only the conversation owner can access it.
+      tags:
+        - Conversations
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: conversation_id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: The conversation ID
+      responses:
+        "200":
+          description: Conversation retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetConversationResponse"
+              example:
+                conversation_id: 1
+                messages:
+                  - role: "user"
+                    content: "Create a task called Buy groceries"
+                    created_at: "2026-02-17T10:00:00Z"
+                  - role: "assistant"
+                    content: "I've created a task called \"Buy groceries\" for you."
+                    created_at: "2026-02-17T10:00:01Z"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Conversation belongs to another user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                detail: "Not authorized to access this conversation."
+        "404":
+          description: Conversation not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                detail: "Conversation not found."
+
+  /api/v1/conversations/{conversation_id}/messages:
+    post:
+      operationId: sendMessage
+      summary: Send a message in a conversation
+      description: |
+        Sends a user message within an existing conversation. The system:
+        1. Persists the user message
+        2. Builds AI context from recent conversation history and user tasks
+        3. Processes the message with AI
+        4. Validates and executes any resulting task action
+        5. Persists the AI response
+        6. Returns the structured response
+
+        The response follows the same schema as the Phase 4 AI action endpoint.
+      tags:
+        - Conversations
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: conversation_id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: The conversation ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendMessageRequest"
+            examples:
+              createTask:
+                summary: Create a task
+                value:
+                  message: "Create a task called Buy groceries"
+              followUp:
+                summary: Follow-up referencing prior context
+                value:
+                  message: "Mark it as done"
+              conversational:
+                summary: Non-actionable message
+                value:
+                  message: "What tasks do I have?"
+      responses:
+        "200":
+          description: Message processed successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AIActionResponse"
+              examples:
+                createAction:
+                  summary: Task creation response
+                  value:
+                    reply: "I've created a task called \"Buy groceries\" for you."
+                    action:
+                      type: "create"
+                      payload:
+                        title: "Buy groceries"
+                        task_id: null
+                        description: null
+                completeAction:
+                  summary: Task completion follow-up
+                  value:
+                    reply: "Done! I've marked \"Buy groceries\" as complete."
+                    action:
+                      type: "complete"
+                      payload:
+                        task_id: "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+                        title: null
+                        description: null
+                conversational:
+                  summary: No action needed
+                  value:
+                    reply: "You have 3 tasks: Buy groceries (pending), Prepare presentation (pending), and Submit report (completed)."
+                    action:
+                      type: null
+                      payload: null
+        "400":
+          description: Invalid request (empty message, message too long, unsupported action type)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                emptyMessage:
+                  summary: Empty message
+                  value:
+                    detail: "Message must be between 1 and 10000 characters."
+                tooLong:
+                  summary: Message too long
+                  value:
+                    detail: "Message must be between 1 and 10000 characters."
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Conversation belongs to another user, or AI referenced another user's task
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                detail: "Not authorized to access this conversation."
+        "404":
+          description: Conversation not found, or AI referenced non-existent task
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                detail: "Conversation not found."
+        "500":
+          description: Invalid AI response (malformed JSON)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                detail: "Unable to process your request. Please try again."
+        "503":
+          description: AI service unavailable (timeout, connection error, rate limit)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                detail: "AI service is currently unavailable."
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT token issued by Better Auth. Include in Authorization header.
+
+  schemas:
+    SendMessageRequest:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          type: string
+          minLength: 1
+          maxLength: 10000
+          description: The user's natural language message
+
+    CreateConversationResponse:
+      type: object
+      required:
+        - conversation_id
+      properties:
+        conversation_id:
+          type: integer
+          description: The unique identifier of the created conversation
+
+    MessageResponse:
+      type: object
+      required:
+        - role
+        - content
+        - created_at
+      properties:
+        role:
+          type: string
+          enum:
+            - user
+            - assistant
+          description: The message author role
+        content:
+          type: string
+          description: The message text content
+        created_at:
+          type: string
+          format: date-time
+          description: When the message was created
+
+    GetConversationResponse:
+      type: object
+      required:
+        - conversation_id
+        - messages
+      properties:
+        conversation_id:
+          type: integer
+          description: The conversation identifier
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageResponse"
+          description: All messages in chronological order
+
+    AIActionResponse:
+      type: object
+      description: Reuses the Phase 4 AI action response schema
+      required:
+        - reply
+        - action
+      properties:
+        reply:
+          type: string
+          description: Natural language response from the AI
+        action:
+          type: object
+          required:
+            - type
+            - payload
+          properties:
+            type:
+              type: string
+              nullable: true
+              enum:
+                - create
+                - update
+                - complete
+                - null
+              description: The action type, or null for no action
+            payload:
+              type: object
+              nullable: true
+              properties:
+                task_id:
+                  type: string
+                  nullable: true
+                  description: Task ID (UUID) for update/complete actions
+                title:
+                  type: string
+                  nullable: true
+                  description: Task title for create/update actions
+                description:
+                  type: string
+                  nullable: true
+                  description: Task description for create/update actions
+
+    ErrorResponse:
+      type: object
+      required:
+        - detail
+      properties:
+        detail:
+          type: string
+          description: Human-readable error description

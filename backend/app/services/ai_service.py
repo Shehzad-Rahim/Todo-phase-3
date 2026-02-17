@@ -65,7 +65,9 @@ You MUST respond using the structured JSON format. Your response will be parsed 
 
 
 async def interpret_message(
-    message: str, user_tasks: list[Task]
+    message: str,
+    user_tasks: list[Task],
+    messages: list[dict] | None = None,
 ) -> AIActionResponse:
     """Interpret a user's natural language message using OpenAI.
 
@@ -75,6 +77,9 @@ async def interpret_message(
     Args:
         message: The user's natural language message.
         user_tasks: The user's current task list for context injection.
+        messages: Optional pre-built messages array for conversation context.
+            When provided, used directly instead of constructing a single-turn
+            [system, user] pair. When None, behavior is identical to Phase 4.
 
     Returns:
         Parsed AIActionResponse from OpenAI.
@@ -86,14 +91,16 @@ async def interpret_message(
         openai.APIStatusError: If OpenAI returns an error status.
         ValueError: If the AI response cannot be parsed.
     """
-    system_prompt = build_system_prompt(user_tasks)
+    if messages is None:
+        system_prompt = build_system_prompt(user_tasks)
+        messages = [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": message},
+        ]
 
     completion = await client.beta.chat.completions.parse(
         model=settings.openai_model,
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": message},
-        ],
+        messages=messages,
         response_format=AIActionResponse,
     )
 
