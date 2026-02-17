@@ -1,0 +1,104 @@
+openapi: 3.1.0
+info:
+  title: Semantic Vector Memory Debug API
+  version: 0.1.0
+  description: |
+    Debug endpoint for inspecting semantic retrieval results.
+    All existing Phase 5 conversation endpoints remain unchanged.
+
+paths:
+  /api/v1/conversations/{conversation_id}/memory/debug:
+    get:
+      summary: Debug semantic memory retrieval
+      description: |
+        Returns the message IDs and similarity scores that would be retrieved
+        for a given query in the specified conversation. Requires JWT authentication
+        and conversation ownership.
+      operationId: debugSemanticMemory
+      tags:
+        - Memory Debug
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: conversation_id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: The conversation ID to search within
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 10000
+          description: The query text to generate an embedding for and search against
+      responses:
+        "200":
+          description: Semantic retrieval debug information
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemoryDebugResponse"
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Conversation belongs to another user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Conversation not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    MemoryDebugResponse:
+      type: object
+      required:
+        - conversation_id
+        - query
+        - retrieved_message_ids
+        - similarity_scores
+      properties:
+        conversation_id:
+          type: integer
+          description: The conversation that was searched
+        query:
+          type: string
+          description: The query text that was embedded
+        retrieved_message_ids:
+          type: array
+          items:
+            type: integer
+          description: IDs of messages retrieved by semantic search, ordered by similarity
+        similarity_scores:
+          type: array
+          items:
+            type: number
+            format: float
+          description: Cosine similarity scores for each retrieved message (0.0 to 1.0)
+
+    ErrorResponse:
+      type: object
+      required:
+        - detail
+      properties:
+        detail:
+          type: string
+          description: Human-readable error message

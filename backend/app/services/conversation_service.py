@@ -111,6 +111,21 @@ class ConversationService:
         # Reverse to chronological order
         return list(reversed(recent_desc))
 
+    def update_message_embedding(
+        self, message_id: int, embedding: list[float] | None
+    ) -> None:
+        """Store a vector embedding on a message record.
+
+        Args:
+            message_id: The message's integer ID.
+            embedding: The embedding vector (1536 floats) or None if generation failed.
+        """
+        message = self.session.get(Message, message_id)
+        if message is not None:
+            message.embedding = embedding
+            self.session.commit()
+            self.session.refresh(message)
+
     def get_all_messages(self, conversation_id: int) -> list[Message]:
         """Fetch all messages for a conversation in chronological order.
 

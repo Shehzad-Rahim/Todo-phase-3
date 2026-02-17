@@ -17,6 +17,7 @@ from app.auth.dependencies import CurrentUserId
 from app.core.config import settings
 from app.core.database import get_session
 from app.schemas.ai import AIActionResponse
+from app.schemas.memory_debug import MemoryDebugResponse
 from app.schemas.conversation import (
     CreateConversationResponse,
     GetConversationResponse,
@@ -28,7 +29,9 @@ from app.services.ai_service import interpret_message
 from app.services.ai_validator import validate_action
 from app.services.context_builder import build_conversation_context
 from app.services.conversation_service import ConversationService
+from app.services.embedding_service import embedding_service
 from app.services.task_service import TaskService
+from app.services.vector_repository import vector_repository
 
 router = APIRouter(
     prefix="/conversations",
@@ -78,36 +81,60 @@ async def send_message(
     conversation_service.get_conversation(conversation_id)
 
     # Step 2: Persist user message BEFORE AI call (FR-005)
-    conversation_service.add_message(conversation_id, "user", request.message)
+    user_message = conversation_service.add_message(
+        conversation_id, "user", request.message
+    )
 
     try:
-        # Step 3: Fetch user tasks for context
+        # Step 3: Generate embedding for user message (FR-001)
+        embedding = await embedding_service.generate_embedding(request.message)
+
+        # Step 4: Store embedding on message record (null if generation failed)
+        conversation_service.update_message_embedding(user_message.id, embedding)
+
+        # Step 5: Semantic similarity search (FR-011)
+        semantic_results: list[dict] = []
+        if embedding is not None:
+            try:
+                semantic_results = vector_repository.search_similar(
+                    session=session,
+                    conversation_id=conversation_id,
+                    user_id=current_user,
+                    query_embedding=embedding,
+                    exclude_message_id=user_message.id,
+                    top_k=settings.semantic_memory_top_k,
+                )
+            except Exception:
+                semantic_results = []
+
+        # Step 6: Fetch user tasks for context
         task_service = TaskService(session, current_user)
         user_tasks = task_service.list_tasks()
 
-        # Step 4: Build conversation context
+        # Step 6b: Build hybrid conversation context (semantic + recent window)
         context_messages = build_conversation_context(
             conversation_service=conversation_service,
             conversation_id=conversation_id,
             current_message=request.message,
             user_tasks=user_tasks,
             memory_window=settings.conversation_memory_window,
+            semantic_messages=semantic_results,
         )
 
-        # Step 5: Call AI service with conversation context
+        # Step 7: Call AI service with conversation context
         ai_response = await interpret_message(
             message=request.message,
             user_tasks=user_tasks,
             messages=context_messages,
         )
 
-        # Step 6: Validate AI response
+        # Step 8: Validate AI response
         validated_response = validate_action(ai_response, session, current_user)
 
-        # Step 7: Execute validated action
+        # Step 9: Execute validated action
         result = execute_action(validated_response, session, current_user)
 
-        # Step 8: Persist assistant message on success (FR-006)
+        # Step 10: Persist assistant message on success — no embedding (FR-003)
         conversation_service.add_message(
             conversation_id, "assistant", result.reply
         )
@@ -183,4 +210,56 @@ def get_conversation(
             )
             for msg in messages
         ],
+    )
+
+
+@router.get(
+    "/{conversation_id}/memory/debug",
+    response_model=MemoryDebugResponse,
+)
+async def debug_semantic_memory(
+    conversation_id: int,
+    q: str,
+    current_user: CurrentUserId,
+    session: Session = Depends(get_session),
+):
+    """Debug semantic memory retrieval for a given query.
+
+    Returns the message IDs and similarity scores that would be retrieved
+    for the given query text. Requires JWT authentication and conversation
+    ownership (FR-026).
+    """
+    conversation_service = ConversationService(session, current_user)
+
+    # Step 1: Validate conversation ownership (404/403)
+    conversation_service.get_conversation(conversation_id)
+
+    # Step 2: Generate embedding for query text
+    query_embedding = await embedding_service.generate_embedding(q)
+
+    # Step 3: If embedding generation failed, return empty results
+    if query_embedding is None:
+        return MemoryDebugResponse(
+            conversation_id=conversation_id,
+            query=q,
+            retrieved_message_ids=[],
+            similarity_scores=[],
+        )
+
+    # Step 4: Similarity search
+    results = vector_repository.search_similar(
+        session=session,
+        conversation_id=conversation_id,
+        user_id=current_user,
+        query_embedding=query_embedding,
+        exclude_message_id=0,
+        top_k=settings.semantic_memory_top_k,
+    )
+
+    # Step 5: Return debug response
+    return MemoryDebugResponse(
+        conversation_id=conversation_id,
+        query=q,
+        retrieved_message_ids=[r["message_id"] for r in results],
+        similarity_scores=[r["similarity"] for r in results],
     )

@@ -219,6 +219,8 @@ See `.specify/memory/constitution.md` for code quality, testing, performance, se
 - Neon Serverless PostgreSQL (existing, no schema changes) (004-ai-task-actions)
 - Python 3.11+ + FastAPI, SQLModel, openai>=1.40.0 (existing), pydantic, pyjwt (005-ai-conversation-memory)
 - Neon Serverless PostgreSQL (existing; two new tables: `conversation`, `message`) (005-ai-conversation-memory)
+- Python 3.11+ + FastAPI, SQLModel, openai>=1.40.0 (existing), pgvector>=0.3.0 (new), pydantic, pyjwt (006-semantic-vector-memory)
+- Neon Serverless PostgreSQL with pgvector extension (existing database; one column added to `message` table) (006-semantic-vector-memory)
 
 ## Recent Changes
 - 001-cross-service-auth: Added TypeScript 5.x (Frontend), Python 3.11+ (Backend) + Next.js 16+, Better Auth, FastAPI, PyJWT
