@@ -1,0 +1,195 @@
+# API Contract: Productivity Insights Endpoint
+# Feature: 007-productivity-insights
+# Date: 2026-02-17
+
+openapi: "3.1.0"
+info:
+  title: Productivity Insights API
+  version: "1.0.0"
+
+paths:
+  /api/v1/insights:
+    get:
+      operationId: getProductivityInsights
+      summary: Get productivity insights for the authenticated user
+      description: |
+        Computes deterministic metrics from the user's task history and
+        generates AI-powered insights. The endpoint always returns 200
+        with valid metrics; AI insights fall back gracefully on failure.
+      tags:
+        - insights
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Productivity insights computed successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductivityInsightsResponse"
+              examples:
+                healthy:
+                  summary: Full response with AI insights
+                  value:
+                    metrics:
+                      total_tasks: 20
+                      completed_tasks: 12
+                      pending_tasks: 8
+                      overdue_tasks: 3
+                      completion_rate: 60.0
+                      average_completion_time_days: 2.5
+                      tasks_per_day: 0.67
+                      most_active_weekday: "Monday"
+                    insights:
+                      summary: "You have a solid 60% completion rate with 12 of 20 tasks done. However, 3 tasks have been pending for over 7 days."
+                      recommendations:
+                        - "Review your 3 overdue tasks — they may need to be broken into smaller steps."
+                        - "Monday is your most active day; consider scheduling important tasks then."
+                      risk_flags:
+                        - "3 overdue tasks (37.5% of pending) suggest growing backlog risk."
+                ai_fallback:
+                  summary: Response when AI is unavailable
+                  value:
+                    metrics:
+                      total_tasks: 20
+                      completed_tasks: 12
+                      pending_tasks: 8
+                      overdue_tasks: 3
+                      completion_rate: 60.0
+                      average_completion_time_days: 2.5
+                      tasks_per_day: 0.67
+                      most_active_weekday: "Monday"
+                    insights:
+                      summary: "Insights temporarily unavailable"
+                      recommendations: []
+                      risk_flags: []
+                zero_tasks:
+                  summary: User with no tasks
+                  value:
+                    metrics:
+                      total_tasks: 0
+                      completed_tasks: 0
+                      pending_tasks: 0
+                      overdue_tasks: 0
+                      completion_rate: 0.0
+                      average_completion_time_days: 0.0
+                      tasks_per_day: 0.0
+                      most_active_weekday: "None"
+                    insights:
+                      summary: "You haven't created any tasks yet. Starting with small achievable goals is a great way to build momentum."
+                      recommendations:
+                        - "Create your first task to get started with tracking your productivity."
+                      risk_flags: []
+        "401":
+          description: Missing or invalid JWT
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                detail: "Not authenticated"
+        "500":
+          description: Analytics computation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                detail: "Internal server error"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    ProductivityInsightsResponse:
+      type: object
+      required:
+        - metrics
+        - insights
+      properties:
+        metrics:
+          $ref: "#/components/schemas/ProductivityMetrics"
+        insights:
+          $ref: "#/components/schemas/AIInsights"
+
+    ProductivityMetrics:
+      type: object
+      required:
+        - total_tasks
+        - completed_tasks
+        - pending_tasks
+        - overdue_tasks
+        - completion_rate
+        - average_completion_time_days
+        - tasks_per_day
+        - most_active_weekday
+      properties:
+        total_tasks:
+          type: integer
+          description: Total task count for the user
+          example: 20
+        completed_tasks:
+          type: integer
+          description: Tasks where is_completed = true
+          example: 12
+        pending_tasks:
+          type: integer
+          description: Tasks where is_completed = false
+          example: 8
+        overdue_tasks:
+          type: integer
+          description: Pending tasks older than overdue threshold
+          example: 3
+        completion_rate:
+          type: number
+          format: float
+          description: "(completed / total) * 100, or 0.0 when no tasks"
+          example: 60.0
+        average_completion_time_days:
+          type: number
+          format: float
+          description: "Mean of (updated_at - created_at) for completed tasks"
+          example: 2.5
+        tasks_per_day:
+          type: number
+          format: float
+          description: Average daily task creation within trend window
+          example: 0.67
+        most_active_weekday:
+          type: string
+          description: "Weekday with most task creations, or 'None'"
+          example: "Monday"
+
+    AIInsights:
+      type: object
+      required:
+        - summary
+        - recommendations
+        - risk_flags
+      properties:
+        summary:
+          type: string
+          description: Human-readable productivity summary
+        recommendations:
+          type: array
+          items:
+            type: string
+          description: Actionable suggestions
+        risk_flags:
+          type: array
+          items:
+            type: string
+          description: Identified risk patterns
+
+    ErrorResponse:
+      type: object
+      required:
+        - detail
+      properties:
+        detail:
+          type: string
+          description: Error description

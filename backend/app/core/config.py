@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     openai_embedding_model: str = "text-embedding-3-small"
     conversation_memory_window: int = 10
     semantic_memory_top_k: int = 5
+    insights_overdue_threshold_days: int = 7
+    insights_trend_window_days: int = 30
 
     class Config:
         extra = "ignore"
